@@ -1,0 +1,494 @@
+## UPGRADING
+
+To upgrade from 3.x to 4.x you will not be able to keep the virtual file system
+or slave files. User files are converted with their passwords: the password hash types of 3.x
+(none, MD2, MD5, SHA-1, SHA-256, SHA-384, SHA-512, bcrypt) are the same in 4.x.
+
+Follow the installation documentation and do a new install of version 4.x:
+
+https://github.com/drftpd-ng/drftpd/blob/master/README.md
+
+Next if you have user files that predate 4.x, they need to be converted with the tools in
+tools/upgrade (see tools/upgrade/README.md): migrate-v3-v4.py converts the user files, then
+contrib/Upgrade.java creates the groups. Next start the master and readd slaves.
+Themes and all .conf files have to be rebuild in 4.x. Copying over the files will
+give you alot of problems. The virtual file system will be built when slaves are
+merged for the first time.
+
+## To upgrade from 4.x to the latest:
+
+Before performing a upgrade of DrFTPD, make sure to delete the following folders:
+- src
+
+### Compile
+- Run mvn clean (needed: it removes the jars of the old version)
+- Run mvn validate
+- Run mvn install
+
+### Install
+
+If the master or a slave runs from another directory than runtime/master or runtime/slave, stop it and
+delete all the jars in its lib and build directories before you copy the new lib and build. Copying over
+the old ones is not enough: the version is part of the file names, so the old jars stay next to the new
+ones and java loads both. The old version (or a mix of the two) then runs. Put your own plugins back
+afterwards, built for the new version. Copy the start scripts too.
+
+Since 4.0.15 master.sh, master.bat, slave.sh and slave.bat check this: when lib and build hold two versions
+of a DrFTPD, Lucene or json-io jar, they list the files and do not start. If you start java yourself (own
+service file), nothing checks it for you.
+
+Regarding the configuration files, check that you are using the new ones once the build is done.
+
+### Keystore path and password (4.0.12 and later)
+
+The keystore for TLS with FTP clients (control and data connections on the master, data transfers on
+the slave) used to be config/drftpd.key with the fixed password "drftpd". Both are now configurable with
+two optional keys, in master.conf and in slave.conf:
+
+    ssl.keystore.path=config/drftpd.key
+    ssl.keystore.password=drftpd
+
+When the keys are missing these defaults apply, so an existing installation keeps working with no change.
+A wrong or empty password is reported at startup (the log line names ssl.keystore.password) and TLS
+stays disabled. Nothing is retried with another password. A trailing space on the password line is part
+of the password. On a slave the failure is now logged once (it used to disable TLS silently).
+
+- genkey.sh / genkey.bat now generate a random password (24 characters) instead of "drftpd" and print the
+  lines to use: ADD ssl.keystore.password to master.conf and to slave.conf, and SET (replace the existing
+  value of) slavemanager.ssl.keystore.password in master.conf and master.ssl.keystore.password in
+  slave.conf, which are already in the shipped files with the value drftpd. The password is not stored
+  anywhere else. To give a slave its own key (needed to pin slave certificates) run the script on that
+  slave: only the slave.conf lines apply there. If you run the script and forget these lines, TLS fails to start because the
+  keystore password no longer matches the default.
+- To get the old behaviour run ./genkey.sh -p drftpd (genkey.bat -p drftpd).
+- New genkey options: -p <password>, -n <hostname> (adds a DNS subject alternative name), -d <days>
+  (default 365) and -f. The script now refuses to overwrite an existing drftpd.key unless -f is given;
+  with -f the old key is replaced only once the new one was created. The key is still EC secp384r1, now
+  signed explicitly with SHA384withECDSA.
+- genkey.sh used to pass its arguments to keytool, so ./genkey.sh -validity 730 worked. It now reads
+  options itself and rejects keytool options with exit code 2. Put them after --:
+  ./genkey.sh -- -validity 730 (or use -d 730). genkey.bat never passed arguments on.
+- To change the password of an existing keystore:
+  keytool -storepasswd -keystore config/drftpd.key, then set the new value in ssl.keystore.password and
+  slavemanager.ssl.keystore.password (master.conf), ssl.keystore.password and
+  master.ssl.keystore.password (slave.conf).
+  (A PKCS12 keystore uses the same password for the store and the key.)
+
+### Master <-> slave TLS certificate warnings (4.0.12 and later)
+
+The default stays verification_mode=none on both sides (slavemanager.ssl.verification_mode in master.conf,
+master.ssl.verification_mode in slave.conf), so existing installations keep connecting as before. Both
+sides now log a WARN when certificates are not checked:
+
+- Master, at startup: slavemanager.ssl.verification_mode is none and at least one slave has no pinned
+  fingerprint (or no slave exists yet). When every slave is pinned an INFO line is logged instead.
+- Master, when a slave without a pinned fingerprint connects: one WARN per slave until the master
+  restarts (reconnects do not repeat it). It contains the command to pin the certificate the slave
+  presented: SITE SLAVE <slavename> SET fingerprint SHA256:<fingerprint>
+  Running that command for each slave silences the warnings. Pinning requires one key per slave, see
+  slave.conf.dist and "SITE SLAVE <name> SET fingerprint" in master.conf.dist.
+- Slave, at startup: master.ssl.verification_mode is none, the slave does not check the certificate of
+  the master. slave.conf.dist explains how to check it with master.ssl.verification_mode=certificate and
+  master.ssl.certificate_authorities.1 (the exported certificate of the master).
+
+The existing INFO line with the fingerprint of each connecting slave is unchanged.
+
+4.0.15 adds three more startup lines, with no change in what connects (GHSA-5w4h-6mpj-vj5v):
+
+- Slave, WARN: master.ssl.verification_mode is full. On this connection full only checks that the
+  certificate of the master is trusted, like certificate; the host name (master.host) is not checked.
+  Set certificate to keep this behaviour without the warning. 5.0 checks the host name with full, so the
+  master certificate must then be valid for master.host.
+- Master, WARN: slavemanager.ssl.client_authentication is optional while certificate_authorities (or
+  truststore.path) is set and verification_mode is certificate or full. A slave that sends no
+  certificate is accepted in that configuration; set client_authentication=required to refuse it.
+  5.0 treats optional as required there.
+- Master, INFO: slavemanager.ssl.verification_mode is full. The master has no host name to check a
+  slave certificate against, so full checks the same as certificate.
+
+If you get one of the two warnings, 4.x does not make the check you asked for. Do this instead:
+
+- Slave (full): set master.ssl.verification_mode=certificate and give only the certificate of the master
+  itself in master.ssl.certificate_authorities.1 (exported as config/master.pem, see slave.conf.dist). No
+  other certificate is then accepted as the master.
+- Master (optional with a CA): set slavemanager.ssl.client_authentication=required, or pin the certificate
+  of every slave with SITE SLAVE <slavename> SET fingerprint SHA256:<fingerprint>.
+
+### Command configuration files (4.0.12 and later)
+
+Command definitions in config/commands/ftp and config/commands/irc now ship as X.conf.dist.
+DrFTPD loads X.conf when it exists and falls back to X.conf.dist otherwise.
+
+- If you kept the X.conf files from an earlier version, they now completely replace the new
+  X.conf.dist files. Commands added in later releases will not show up until you merge the new
+  X.conf.dist into your X.conf by hand, or delete your X.conf to use the shipped defaults.
+- If a command moved from one file to another between versions (for example the request commands
+  moving out of core.conf), an old customised core.conf together with the new request.conf.dist
+  defines the command twice, and the master stops at startup with "already mapped". Remove the
+  duplicate definition from your own X.conf to fix it.
+- If you never customised a command file, delete your X.conf so the shipped X.conf.dist is used.
+- SITE RESET (reset the transfer stats of a user or group, siteops only) is a new entry in core.conf.dist.
+  If you have your own core.conf, copy the "SITE RESET" block from
+  src/core/master/src/main/resources/master/config/commands/ftp/core.conf.dist to your
+  config/commands/ftp/core.conf, and the "reset" block from
+  src/core/master/src/main/resources/master/config/commands/irc/core.conf.dist to your
+  config/commands/irc/core.conf. Without it the command is not available.
+
+### Login prompt and version (4.0.12 and later)
+
+The version now comes from the build (the root pom <revision> plus the git commit), and the
+login_prompt line in perms.conf.dist uses ${version} instead of a hard-coded version:
+
+    login_prompt ${version} https://github.com/drftpd-ng/drftpd
+
+If you kept your own perms.conf, its login_prompt still shows the old text (for example
+"DrFTPD 4.0.12-git"). Replace the version in that line with ${version} so it always shows the
+running version, for example "DrFTPD 4.0.12 (87d6ba0)".
+
+### Control connection command line length (4.0.12 and later)
+
+A command line longer than control.line.max (master.conf, default 65536 chars, allowed 512 to 1048576)
+now gets "500 Command line too long." and the connection is closed. A line that arrives in several
+pieces is no longer cut at the 1 second read timeout.
+
+### Monthly allotment (monthly_allotment)
+
+Users can have a `monthly_allotment` (SITE CHANGE <user|=group|*> monthly_allotment <bytes>, 0 = off). At the
+monthly reset their credits are replaced with it. The refill only happens when the master is running at the
+month boundary, or when the startup catch-up (processTimeEventsSinceDate) covers it. Users created before this
+key existed read as 0 (off).
+
+### XferLog.DATE_FMT type change
+
+The public field XferLog.DATE_FMT changed type from SimpleDateFormat to DateTimeFormatter.
+Third-party plugins that use it must adapt (for example format with DATE_FMT.format(temporal)
+instead of DATE_FMT.format(date)).
+
+### SITE REQFILLED credits the uploaders (4.0.13 and later)
+
+SITE REQFILLED now gives the credit for a filled request (+1 REQUESTSFILLED) to the users who
+uploaded it instead of the user who runs the command. This is set by a new option in
+config/plugins/request.conf:
+
+    reqfilled.credit=uploaders
+
+- uploaders (the default, also used when the line is missing): any user allowed to run
+  SITE REQFILLED can fill a request. Files that count are not empty, not being uploaded, in the
+  request directory or its sub directories. If the zipscript plugin is installed and the release
+  has .sfv files, only the files listed in an SFV with a matching CRC count, and every SFV must be
+  complete: the fill is refused when one is not (the reply names the directory and how many of
+  its files are there), when an .sfv is still being uploaded, or when an SFV cannot be read now
+  (try again later). Like the zipscript, one SFV is read per directory (the first finished .sfv).
+  4.0.14 and later only trust an SFV whose uploader also uploaded the release: the zipscript
+  refuses a second .sfv in a directory and /REQUESTS/* is not sfv-first, so whoever uploads the
+  first .sfv of a request directory decided, and a fake .sfv could block a fill for ever or
+  narrow the credit to its uploader. An SFV is trusted when the owner of the .sfv file uploaded
+  more than half of the bytes of the files it lists that are there, and more than half of the
+  bytes of the files of its directory (.sfv files, empty files and files being uploaded left out;
+  a listed file weighs by its name, whatever its CRC). An SFV of which none of the listed files
+  is there is not trusted, and neither is one whose owner is not known (no owner, or the
+  "drftpd" owner the VFS gives to files found on a slave at remerge). An SFV that is not trusted
+  is ignored, as if its directory had no .sfv: it does not block the fill and does not narrow
+  the files that count, and the reply has one line per ignored SFV naming its directory and why
+  (not who uploaded it). A trusted SFV works as in 4.0.13.
+  The user name "drftpd" is reserved for that reason: do not create a user with that name, the
+  .sfv files it uploads are never trusted.
+  Note that while the uploader of the .sfv is still uploading, someone else who uploaded more
+  into that directory makes it not trusted.
+  4.0.15 and later: an .sfv that is not finished (being uploaded, empty or without a transfer time)
+  cannot be read, so only its owner and the files that are there decide, with the same rule: it is
+  ignored when its owner is not known or did not upload more than half of the bytes of the other files of the
+  directory (.sfv files, empty files and files being uploaded left out), and the reply says so.
+  It still blocks the fill, as before, when its owner uploaded most of them or when no other file
+  is there yet. Each unfinished .sfv of a directory is judged that way, and the fill is blocked
+  if any of them blocks (more than one can be there: the zipscript refuses a second .sfv only once
+  the first one is finished).
+  The files that count must add up to reqfilled.minsize, and each uploader whose own files that
+  count add up to reqfilled.minsize gets +1; users that no longer exist get nothing. If no
+  uploader qualifies the fill is refused. Without an SFV, or without the zipscript plugin, only
+  the sizes are checked.
+  Users matching request.fill.override (SITE REQFILLED in the ftp and irc command confs) can
+  force a fill: the SFV checks are skipped and the fill is done even if no uploader qualifies
+  (nobody is credited then); reqfilled.minsize still applies to the total.
+  The reply lists the credited users. The sitebot announce uses the new theme key
+  reqfilled.uploaders, which adds ${credited} to the old line and still names the user who ran
+  the command; without that key the old reqfilled line is used.
+- runner: the 4.0.12 behaviour, reply and announce. The user who runs the command gets the
+  credit, must own at least reqfilled.minsize of the files (request.fill.override: of all the
+  files), and SFV files are not checked.
+
+Any other value is logged as a warning naming reqfilled.credit and uploaders is used.
+reqfilled.minsize keeps its meaning and default (1MiB).
+
+If you use your own theme files, the new keys are reqfilled.incomplete, reqfilled.sfvpending,
+reqfilled.sfverror, reqfilled.nouploader, reqfilled.credited and reqfilled.nocredit
+(request.theme, ftp and irc) and reqfilled.uploaders (request.announcer.theme); 4.0.14 adds
+reqfilled.sfvignored.notuploader, reqfilled.sfvignored.nothingpresent and
+reqfilled.sfvignored.unknownowner (request.theme, ftp and irc, with ${request.sfvdir}); 4.0.15 adds
+reqfilled.sfvignored.pendingnotuploader (same files). Missing
+keys are taken from the .default files.
+
+### Slave names (4.0.14 and later, security fix GHSA-5mcj-8v4w-f75f)
+
+SITE ADDSLAVE now only accepts slave names made of letters, digits, '.', '_' and '-', not starting
+with '.', at most 128 characters. Existing slaves are not affected: every slave file in
+userdata/slaves/ is still loaded at startup and its slave can connect, whatever its name.
+A slave that connects is only looked up among the slaves already loaded (at startup or with
+SITE ADDSLAVE): a slave file copied into userdata/slaves/ while the master runs is used after a
+restart.
+
+### Commands that can now be refused (4.0.15 and later, security fix GHSA-vc9w-mfgq-57g9)
+
+No configuration change is needed, but some commands that worked before can now be refused:
+
+- Group admins: SITE CHANGE ratio, CHPASS, ADDIP, DELIP, DELUSER, PURGE, READD and USER only work on
+  members of a group they administer, and never on a siteop or on another group admin, even of the same
+  group. Ask a siteop for those. With * or =group, SITE CHANGE ratio changes nobody when one of the users
+  is refused. A user who is neither siteop nor group admin can't use SITE CHANGE, even if your command
+  configuration allows it.
+- PRET: the RETR or STOR that follows must be the same command for the same file, or it gets a 503. A
+  client that sends another file name after PRET must send a new PRET first.
+- SITE RESCAN works with the permissions of the user who runs it: a bad or empty file is only deleted or
+  renamed if that user may do so (delete/deleteown, rename/renameown in perms.conf), otherwise the reply
+  says "permission denied" and the file stays. makesfv needs the upload permission in the directory.
+  Hidden paths (privpath) are treated as missing. If other users rescan for you, give them these
+  permissions.
+- SITE WIPE of a link needs the wipe permission on the target and the delete permission on the link, and
+  a target directory that is not empty needs -r.
+- download and upload rules in perms.conf are matched against the real path: the stored upper and lower
+  case, with ".." resolved and links followed. Check rules written for the path of a link: they no longer
+  apply, the rule for the target does.
+- RNTO and SITE LINK refuse names that MKD refuses, for example with a backslash or a *. SITE LINK takes
+  a name as link name, not a path.
+
+### SITE SPEEDTEST and slaves behind NAT (4.0.14 and later)
+
+Before 4.0.14, SITE SPEEDTEST could not locate a slave with a private address and advised to set
+its pasv_addr to the public IP. If you did that only for the speed test, remove it again
+(SITE SLAVE <name> UNSET pasv_addr), or set it back to what your clients need: clients connect to
+pasv_addr for passive transfers. The slave is now located from its nearest speedtest.net server.
+That position is kept in memory only, not in the slave properties lat and lon: it is asked again after
+a master restart or with SITE SPEEDTEST -update. When the slave cannot answer, the last position found
+for it since the master started is used. lat and lon set by hand win, unless -update is used
+on a slave with a public address: the ipinfo.io result then replaces them (and is saved in lat and
+lon). A slave that does not answer the nearest-server request within 30 seconds is set offline.
+To set the position by hand:
+  SITE SLAVE <name> SET lat 48.8566
+  SITE SLAVE <name> SET lon 2.3522
+
+### Log4j 2 master configuration (after 4.0.12)
+
+If you use your own copy of config/log4j2-master.xml (the build copies it to runtime/master/config
+and may not overwrite an edited one), merge these changes into it:
+
+- The commands, vfs and events appenders now archive to commands-, vfs- and events-<date>.log.gz
+  instead of index-<date>.log.gz. They all used the same file name, so their archives overwrote each
+  other. (Old archives were still cleaned up, by the index appender's */index-*.log.gz delete rule.)
+- The logger names for imdb, tvmaze and indexmanager now use the real package names
+  (org.drftpd.imdb.master, org.drftpd.tvmaze.master, org.drftpd.master.commands.indexmanager),
+  and the unused org.drftpd.master.network.BaseFtpConnection.service logger is removed.
+- The org.drftpd.master.commands.usermanagement logger is now at level info, so user and group
+  changes are written to sysop.log. This also covers its sub-packages, so messages from
+  IpSecurityManager and ExpiredUserManager now go to sysop.log too.
+
+### SiteBot DH1080 key exchange
+
+The DH1080 key exchange now follows FiSH 10 (mIRC) for the blowfish mode, see the
+blowfish.dh1080.* comments in irc.conf.dist.
+
+- A DH1080_INIT without a mode token (older FiSH, mircryption, FiSH 10 with dh1080_cbc=0)
+  asks for an ECB key and is now refused unless blowfish.dh1080.ecb=true. Before, the bot
+  answered it but used a CBC key while the client used ECB, so messages did not decrypt.
+  Set blowfish.dh1080.ecb=true if your users have such clients.
+- The bot answers a CBC exchange with "DH1080_FINISH <key> CBC" (upper case) and an ECB
+  exchange with no mode token, as FiSH 10 does.
+- Key exchanges started by the bot now complete. The bot starts one when a user writes to
+  it without a usable key, which includes a key set with SITE SETBLOWFISH in a mode that is
+  disabled in irc.conf (for example an ECB key while blowfish.dh1080.ecb=false). Such a key
+  is then replaced by a DH1080 CBC key, both in the bot and in the user's FiSH client.
+- A client that ignores " CBC" (older fish.py or fishlim versions) answers the bot's
+  DH1080_INIT without a mode token. With blowfish.dh1080.ecb=false the bot refuses that
+  reply with one WARN and starts no new exchange with that nick for 60 seconds.
+
+### SiteBot blowfish and FiSH 10
+
+The sitebot now encrypts and decrypts blowfish text as UTF-8, like FiSH 10 and modern mIRC.
+Incoming lines that are not valid UTF-8 are still read as ISO-8859-1 (legacy clients).
+
+- Accented letters and other non-ASCII text sent to or by the bot now show correctly instead of
+  as mojibake. Before, outgoing text used the JVM default charset (often windows-1252 on Windows)
+  and incoming text was always read as ISO-8859-1.
+- Blowfish keys are now turned into bytes as UTF-8 instead of the JVM default charset. ASCII keys
+  are not affected. A key with non-ASCII characters now gives the same bytes FiSH uses (blow.ini is
+  UTF-8 in modern mIRC); on a JVM whose default charset was not UTF-8 such a key used to give
+  different bytes, so a client that "worked" with it before may need its key set again.
+  irc.conf is read as ISO-8859-1, so write a non-ASCII channel key there with \uXXXX escapes.
+
+The sitebot now handles blowfish lines the way FiSH 10 does:
+
+- The mode is taken from each incoming line: "+OK *" (or "mcps *") is CBC, "+OK " or "mcps "
+  without the "*" is ECB, with the same key. A channel or user key set to ECB now also accepts
+  CBC lines. Replies still use the configured mode.
+- New irc.conf option blowfish.ecb.fallback, default false: when false, ECB lines sent for a key
+  configured as CBC are still ignored, as before. Set it to true to accept them like FiSH does
+  (users who set the key in FiSH without the cbc: prefix send ECB).
+- channel.N.blowkey can be written FiSH style as cbc:<key>: the prefix is removed and the channel
+  uses CBC, whatever channel.N.blowmode says (a warning is logged if it said ecb).
+- SITE SETBLOWFISH / SETKEY accept a cbc: prefix (any case) and store the key as CBC. A key
+  without the prefix is stored as ECB, as before. Note that ECB keys from the userfile are only
+  used when blowfish.dh1080.ecb=true; otherwise a DH1080 exchange is started instead.
+- A line cut by the IRC server is decrypted up to its last complete block and passed to the
+  listeners. A cut line is usually detected and then not run as a command, since its arguments
+  may be cut short. Detection is best effort: a cut that falls exactly at the end of an
+  encrypted block (every 12 characters in ECB, every 10 or 11 characters in CBC) decodes
+  cleanly and is not detected.
+- Text after the first space of an encrypted line (for example a timestamp added by a BNC) is
+  not encrypted and is now dropped.
+- Lines that cannot be decrypted are ignored and logged; the bot no longer treats the text
+  "An error occurred in decryption process" as user input, and no longer sends "An error
+  occurred in encryption process" unencrypted to the channel when encryption fails.
+- ECB output no longer adds a whole block of zero bytes when the text already fills its last
+  block, and its base64 now matches FiSH exactly. FiSH reads both old and new output.
+- Long replies are split to fit line.length.max in bytes for the mode in use, so CBC lines can
+  be longer than before and non-ASCII text no longer goes over the limit.
+
+### SITE RESCAN makesfv needs updated slaves
+
+The makesfv option of SITE RESCAN uses a new writeSfv command in the zipscript protocol. A slave
+that was not updated answers it with an error, and the master reports "Unable to create". Update
+the slaves together with the master if you want to use makesfv. The other options do not need it.
+
+### Archive: most-free types and destination slaves
+
+MoveReleaseToMostFreeSlaves and MoveReleaseOffSlavesToMostFreeSlaves now choose the destinations
+from the slavename.N pool only. If fewer than numofslaves of them are usable (the pool is smaller
+than numofslaves, or slaves of the pool are offline), the rule logs a WARN each cycle and does not
+archive, where it used to archive to the slaves it found. Check that each rule lists at least
+numofslaves slaves. The destinations are picked once per release, and a release that is on
+numofslaves slaves of the pool counts as archived even if they are no longer the most free.
+
+### Invalid master.ip / bind.ip stop the master / slave (4.0.14 and later)
+
+master.ip (master.conf) and bind.ip (slave.conf) used to fall back silently to every interface when
+the value could not be resolved (a typo for example): the FTP port, the slave port and the data
+connections were then open on all interfaces while the admin thought they were restricted.
+Now a value that is set but cannot be resolved stops the master (or the slave) at startup, with an
+error that names the key and the value. Fix the value, or comment the line out (or leave it empty) to
+use all interfaces as before. An unset or empty value, or a valid address, works as before.
+master.ip is read once at startup: a change made in master.conf and reloaded with SITE RELOAD is
+logged as needing a restart, the master keeps the startup address until then.
+
+### IMDB: set omdb.apikey (4.0.14 and later)
+
+IMDb now answers requests from servers to imdb.com/title/tt.../reference and imdb.com/find with a
+bot challenge: HTTP 202 and an empty page. The IMDB plugin scraped these pages (NFO links,
+SITE IMDB / !imdb, the data the autonuke IMDB rules use), so on most sites it silently found nothing.
+Set the new key omdb.apikey in config/plugins/imdb.conf to take the details from the OMDb API instead
+(free key from https://www.omdbapi.com/apikey.aspx; the free tier allows 1000 requests a day).
+
+- With a key, details come from https://www.omdbapi.com only (?i=<tt id>&plot=short); imdb.com is
+  not contacted. Stored values keep their old formats (lists separated by |, rating in tenths, N|A
+  when missing). Votes are now the exact count. Series, episodes and games are refused as TV shows
+  were. Answers are kept in memory by IMDB id (7 days, 60 minutes for ids OMDb does not know), so the
+  releases of one movie cost one request. The cache holds at most 10000 entries and evicts
+  first-in-first-out (the oldest inserted goes first, a lookup does not refresh an entry). An invalid
+  key, "Request limit reached!" or a failed request is logged once at WARN (without the key) and the
+  movie is treated as not found.
+- At most 30 requests a minute are made to OMDb (details and title searches, cache misses only), so
+  a burst of NFOs cannot use up the free quota. Past the limit an NFO is not looked up (the miss is
+  not cached, so it can be looked up again later; one WARN per reload, DEBUG after) and SITE IMDB /
+  !imdb answers with the new theme key notfound.busy ("OMDb is busy, try again").
+- Votes now come from OMDb (exact count) where the scrape gave thousands, and runtime is in minutes
+  as before (also for "2 h 28 min"). This changes autonuke IMDB vote rules: check the votes
+  conditions of your autonuke IMDB rules.
+- SITE IMDB / !imdb <title> [year] searches OMDb (type movie, the year when given). It takes the first
+  result whose title equals the searched title (ignoring case, accents and punctuation), else the
+  first result, as the old imdb.com/find scraping did; then it shows the details as before.
+- An omdb.apikey with characters an API key cannot contain logs a WARN naming the key and is ignored.
+- Compatibility: without omdb.apikey, NFO links are still scraped from imdb.com as before (it works
+  from some addresses). When IMDb blocks it, one WARN per reload says so and asks for omdb.apikey; the
+  movie is treated as not found, as before. SITE IMDB / !imdb no longer scrapes imdb.com/find (which
+  found nothing any more) and answers with the new theme key notfound.nosearch, shipped in
+  imdb.theme.default (irc and ftp), plus notfound.busy for the request limit (add both keys to a
+  customized theme). url.search is no longer read and can be removed.
+
+### Slave day, week and month counters (4.0.15 and later)
+
+The day, week and month transfer counters of the slaves were never reset, so they hold everything the
+slave transferred since it was added. From 4.0.15 they are reset at the start of each day, week and
+month, while the master runs. If you use the monthlytraffic filter (slaveselection-up.conf,
+slaveselection-down.conf), the month counter is right from the next 1st on: until then a slave over
+its limit stays excluded.
+
+### Slave: optional expiry of unused PASV listeners
+
+New optional slave.conf setting passive.listener.timeout.seconds. It is disabled by default (0 or
+unset), so nothing changes unless you set it. Sites with many abandoned PASV connections can set it
+to e.g. 180 (allowed: 30..3600); a client that then waits longer than that between PASV and
+STOR/RETR gets a failed transfer and has to send PASV again.
+
+### Slave without a free passive port stays online (4.0.15 and later)
+
+When no port of slave.portfrom..slave.portto was free, the master set the slave offline, which also
+ended its running transfers. The slave now stays online and the master uses another slave for that
+transfer. When no other slave can serve it, PASV answers 450 and the client can try again. The
+master logs a WARN naming the slave ("could not listen for a connection"): if it comes back often,
+widen the range in slave.conf. Update the slaves too: an older slave is still set offline.
+
+### speedtest.conf: paths match whole directory names (4.0.16 and later)
+
+path.N=/SPEEDTEST also matched /SPEEDTEST2, and files uploaded there were deleted. A path now only
+matches the directory itself and what is below it: give every speedtest directory its own path.N line.
+An empty path.N is now ignored, with a warning. It matched every directory.
+
+### SITE FIND -delete takes back credits and statistics (4.0.16 and later)
+
+SITE FIND -delete now takes back from the uploader what DELE takes back for the same file: the credits
+(creditcheck lines of perms.conf, otherwise the user ratio) and the uploaded files, bytes and time (not
+on nostatsup paths). Before, it took back nothing: it read the file after deleting it. This needs the
+statistics plugin, as with DELE. Deleting other users' files with it now costs them credits. SITE WIPE
+and SITE FIND -wipe take back nothing, as before.
+
+Since 4.0.17, DELE and SITE FIND -delete take back nothing for a file in a nuked release or in a directory
+below one: the nuke took the credits and statistics already. The data that the nuke left on the directory
+counts, not the [NUKED]- prefix of the name. Before, DELE took them a second time, and in 4.0.16
+SITE FIND -delete did too. SITE UNNUKE gives back everything the nuke took, also for files that were
+deleted in between.
+
+### Credits follow the directory of the file (4.0.16 and later, security fix GHSA-25p5-w5vm-rv57)
+
+The creditloss, creditcheck, creditlimit, nostatsup and nostatsdn lines of perms.conf are now matched with
+the directory the file is in. Before, they were matched with the directory the user was in, which can be
+another one when RETR, STOR or DELE is used with a path. No configuration change is needed, but a user who
+downloaded with a path from a directory with a cheaper creditloss now pays the price of the file's own
+directory.
+
+### Invalid IP masks (4.0.16 and later, security fix GHSA-2pgj-qqcv-qh69)
+
+An IP mask with a "[" that is not closed, or another mistake that makes it unusable, is refused when it is
+added. One that is already in a user file matches nobody, and the log says "Ignoring the invalid IP mask"
+each time someone connects: remove it with SITE DELIP <user> <mask>.
+
+### Deleted users are disconnected (4.0.16 and later, security fix GHSA-fpp2-3fmp-ggh6)
+
+SITE DELUSER, SITE PURGE and every other way to delete a user (expired users, trials) now also close the
+connections of that user, and stop the transfers. The user gets "421 Your account has been deleted".
+
+### Dupecheck and hidden directories (4.0.16 and later, security fix GHSA-928m-h5rg-gq4c)
+
+When a dupe is in a directory that privpath hides from the user, the reply is now "DUPE: this name is
+already on the site", without the path. The upload is still refused, so a user can still find out that a
+name is on the site. To avoid that too, exempt the directory of the upload in the dupecheck lines of
+perms.conf.
+
+### Moving needs the permission of the new place (4.0.17 and later, security fix GHSA-p834-m7cp-m5q3)
+
+Users who move a file or directory to another directory need upload (file) or makedir (directory) there, in
+perms.conf. Before, renameown or rename at the old place was enough. If somebody gets "530 Access denied" for a
+move that should work, add a makedir or upload line for the new place. A new name in the same directory is not
+affected.
+
+### Names with accents (4.0.17 and later)
+
+LIST and MLSD send names with accents back with the bytes the client used. Before, they were converted to UTF-8
+once more. If you set up a client to undo that, put it back to its normal setting.

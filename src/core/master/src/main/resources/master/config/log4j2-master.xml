@@ -1,0 +1,172 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration monitorInterval="30">
+    <Properties>
+        <Property name="baseDir">logs</Property>
+    </Properties>
+    <Appenders>
+        <RollingFile name="root" fileName="${baseDir}/master.log" filePattern="${baseDir}/$${date:yyyy-MM}/master-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/master-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+        <RollingFile name="remoteslave" fileName="${baseDir}/remoteslave.log" filePattern="${baseDir}/$${date:yyyy-MM}/remoteslave-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/remoteslave-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+        <RollingFile name="sysop" fileName="${baseDir}/sysop.log" filePattern="${baseDir}/$${date:yyyy-MM}/sysop-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/sysop-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+        <RollingFile name="archive" fileName="${baseDir}/archive.log" filePattern="${baseDir}/$${date:yyyy-MM}/archive-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/archive-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+        <RollingFile name="jobmanager" fileName="${baseDir}/jobmanager.log" filePattern="${baseDir}/$${date:yyyy-MM}/jobmanager-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/jobmanager-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+        <RollingFile name="imdb" fileName="${baseDir}/imdb.log" filePattern="${baseDir}/$${date:yyyy-MM}/imdb-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/imdb-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+        <RollingFile name="sitebot" fileName="${baseDir}/sitebot.log" filePattern="${baseDir}/$${date:yyyy-MM}/sitebot-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/sitebot-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+        <RollingFile name="tvmaze" fileName="${baseDir}/tvmaze.log" filePattern="${baseDir}/$${date:yyyy-MM}/tvmaze-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/tvmaze-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+        <RollingFile name="index" fileName="${baseDir}/index.log" filePattern="${baseDir}/$${date:yyyy-MM}/index-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/index-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+        <RollingFile name="commands" fileName="${baseDir}/commands.log" filePattern="${baseDir}/$${date:yyyy-MM}/commands-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/commands-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+        <RollingFile name="vfs" fileName="${baseDir}/vfs.log" filePattern="${baseDir}/$${date:yyyy-MM}/vfs-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/vfs-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+        <RollingFile name="events" fileName="${baseDir}/events.log" filePattern="${baseDir}/$${date:yyyy-MM}/events-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/events-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
+    </Appenders>
+    <Loggers>
+        <Logger name="org.drftpd.master.commands.usermanagement" level="info" additivity="false">
+            <AppenderRef ref="sysop" />
+        </Logger>
+        <Logger name="org.drftpd.master.slavemanagement.RemoteSlave" level="warn" additivity="false">
+            <AppenderRef ref="remoteslave" />
+        </Logger>
+        <Logger name="org.drftpd.master.slavemanagement.SlaveManager" level="warn" additivity="false">
+            <AppenderRef ref="remoteslave" />
+        </Logger>
+        <Logger name="org.drftpd.archive.master" level="warn" additivity="false">
+            <AppenderRef ref="archive" />
+        </Logger>
+        <Logger name="org.drftpd.jobs.master" level="warn" additivity="false">
+            <AppenderRef ref="jobmanager" />
+        </Logger>
+        <Logger name="org.drftpd.master.sitebot" level="warn" additivity="false">
+            <AppenderRef ref="sitebot" />
+        </Logger>
+        <Logger name="org.drftpd.master.indexation" level="warn" additivity="false">
+            <AppenderRef ref="index" />
+        </Logger>
+        <Logger name="org.drftpd.imdb.master" level="warn" additivity="false">
+            <AppenderRef ref="imdb" />
+        </Logger>
+        <Logger name="org.drftpd.master.commands.indexmanager" level="warn" additivity="false">
+            <AppenderRef ref="index" />
+        </Logger>
+        <Logger name="org.drftpd.tvmaze.master" level="warn" additivity="false">
+            <AppenderRef ref="tvmaze" />
+        </Logger>
+        <Logger name="org.drftpd.master.commands" level="warn" additivity="false">
+            <AppenderRef ref="commands" />
+        </Logger>
+        <Logger name="org.drftpd.master.vfs" level="warn" additivity="false">
+            <AppenderRef ref="vfs" />
+        </Logger>
+        <Logger name="org.bushe.swing.event" level="warn" additivity="false">
+            <AppenderRef ref="events" />
+        </Logger>
+        <Root level="warn">
+            <AppenderRef ref="root" />
+        </Root>
+    </Loggers>
+</Configuration>

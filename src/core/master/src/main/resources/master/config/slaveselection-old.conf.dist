@@ -1,0 +1,12 @@
+################################
+## SlaveSelection Up Settings ##
+####################################################################################################
+
+# Used by org.drftpd.master.slaveselection.def.SlaveSelection.
+
+# Minimum amount of available diskspace in bytes to have on a slave when
+#  sending to it. If all available slaves have less than this amount the
+#  slave with most available disk space will get all transfers.
+# Default: [100MB]
+minfreespace=100MB
+

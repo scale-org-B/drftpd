@@ -1,0 +1,49 @@
+##########################################################
+## Default User Settings, used when creating a new user ##
+##########################################################
+
+# Ratio
+# Default: 3.0
+# ratio=3.0
+
+# Maximum logins
+# Default: 2
+# max_logins=2
+
+# Maximum logins per IP
+# Default: 2
+# max_logins_ip=2
+
+# Maximum uploads
+# Default: 2
+# max_uploads=2
+
+# Maximum downloads
+# Default: 2
+# max_downloads=2
+
+# Idle time
+# Default: 300
+# idle_time=300
+
+# Weekly allotment (0 = disabled)
+# Default: 0
+# wkly_allotment=0
+
+# Monthly allotment: credits are replaced with this value at the monthly reset (0 = disabled)
+# The refill needs the master to be running at the month boundary, or the startup catch-up
+# (processTimeEventsSinceDate) to cover it; there is no other trigger.
+# Default: 0
+# monthly_allotment=0
+
+# Credits
+# Default: 0b
+# credits=0b
+
+# Tag line
+# Default: No tagline set.
+tagline=No tagline set.
+
+# Group
+# Default: NoGroup
+# group=NoGroup

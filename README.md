@@ -1,0 +1,229 @@
+<h1 align="center">
+  <a href="http://drftpd.org/"><img src="https://github.com/drftpd-ng/drftpd-ng.github.io/blob/2611e3c1010b6c3c9185a542fb6075eb3c697128/docs/resources/logo.jpg" alt="DrFTPD"></a>
+</h1>
+<p align="center">
+  <a href="https://github.com/drftpd-ng/drftpd/actions/workflows/maven-build-upload-dependency-graph-artifacts.yml" alt="Build"><img src="https://github.com/drftpd-ng/drftpd/actions/workflows/maven-build-upload-dependency-graph-artifacts.yml/badge.svg?branch=master" /></a>
+  <a href="https://github.com/drftpd-ng/drftpd/wiki/Documentation" alt="Documentation"><img src="https://img.shields.io/badge/Documentation-RTFM-orange.svg" /></a>
+</p>
+
+## About DrFTPD
+DrFTPD is a Distributed FTP server written in Java, it's unique because it doesn't handle transfers like normal FTP servers.
+DrFTPD is set up with a master and a collection of file transfer slaves that handle the file transfers, you can have as many file transfer slaves as you like.
+Some names that could be used to describe this is ftp site merger, ftp cluster, ftp grid or multi site bnc, but the only accurate term is "distributed ftp daemon."
+
+What is unique with DrFTPD is that it works with existing FTP client software, you can use the FTP client application you're used to and make site-to-site (FXP) transfers with normal FTP servers.
+The only exception to DrFTPD is with passive (PASV) mode. For this the client needs to support the PRET command. PRET is already supported in several of the most widely used FTP clients.
+You can often do without PASV mode unless you are behind a firewall which you don't have access to or you need to FXP with another DrFTPD server or a server which doesn't support PASV.
+
+If you merge 10*1gbit sites, you don't get a 10gbit site but you get a 10x1gbit site. What this means is that the aggregate bandwidth is 10gbit but a single transfer will never go above 1gbit.
+
+DrFTPD's approach to the file system and file transfers is what makes it unique. Each file can, and will, end up on a different transfer slave.
+
+DrFTPD uses transfer slaves for all file storage and transfers, it supports but doesn't require a file transfer slave to be run locally.
+The master therefore uses very little bandwidth. FTP control connection, data connections for file listings and instructions to the slaves, are the only operations that consume bandwidth on the master.
+
+The master has a filelist that keeps track of which slaves have which files and information about those files. A file can exist on multiple slaves for redundancy and more bandwidth.
+
+When a slave is started, it gathers a filelist and sends the entire list to the master.
+The master merges this list with its existing file list and makes sure that it's in sync with its existing file list by adding and removing files to its own list.
+Because the master doesn't have any files locally, modifications to the virtual filesystem cannot be done easily from outside of the DrFTPD application.
+
+Neither the master nor the slaves need root privileges. The virtual filesystem contained on the master of which slaves files reside on is the authoritative source for information about the files.
+Items like lastModified, size, user, and group, are all kept on the master.
+The slave does however require exclusive write access to the storage area, otherwise it will become unsynced with the master filelist and errors can occur.
+
+The slave is kept thin/dumb and isn't told anything about users. It simply processes the instructions that are given to the master and knows nothing about the ftp protocol.
+This is an advantage as it simplifies administration of the slaves.
+
+## How to get started
+
+### Requirements
+
+DrFTPD 4.x installation requires a number of steps before you can utilize the software to its full extent.
+To give an overview of the installation process the different steps are listed below in this section.
+
+On the master you will need to:
+- Install Java JDK or OpenJDK 17, Apache Maven, Git
+
+On the slaves you will need to:
+- Install Java SE or OpenJDK 17.
+- Add needed deps that are not present:
+  - MediaInfo (CLI): https://mediaarea.net/en/MediaInfo
+
+DrFTPD 4.x is built and tested on Java 17. On Java 24 or later the master prints a warning about
+`sun.misc.Unsafe` at startup: it comes from the Lucene 3 library of the search index, and later Java
+versions will remove that access, so run 4.x on Java 17. To hide the warning on a newer Java, add
+`--sun-misc-unsafe-memory-access=allow` to the master's JVM options (see below). 5.0 uses Lucene 10 and
+Java 25, without this warning.
+
+## Stable version
+### Git (better way) or Release
+
+Clone the project from https://github.com/drftpd-ng/drftpd.git or Download release from https://github.com/drftpd-ng/drftpd/releases
+
+Git:
+- Run `git clone https://github.com/drftpd-ng/drftpd.git`
+- Run `cd drftpd`
+- Run `git checkout tags/4.0.17`
+
+Release:
+- Run `wget https://github.com/drftpd-ng/drftpd/archive/4.0.17.tar.gz`
+- Run `tar xvzf 4.0.17.tar.gz`
+- Run `cd drftpd-4.0.17`
+
+### Compile
+
+Maven:
+- Upgrade only: run `mvn clean`. It removes the jars of the old version, which must not stay next to the new ones. If DrFTPD runs from another directory, also empty its `lib` and `build` before you copy the new ones (see [UPGRADING.txt](UPGRADING.txt))
+- Run `mvn validate`
+- Run `mvn install`
+
+Check generated runtime directory
+
+The version comes from `<revision>` in the root `pom.xml` (or `-Drevision=...`) and the git commit is added when building from a git checkout. See [docs/RELEASING.md](docs/RELEASING.md) for the release procedure.
+
+### Master
+
+- Copy .dist files to .conf only if you change the settings from config and plugins folders (at least `master.conf`)
+- Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` with a random password and prints the config lines: add `ssl.keystore.password` to `master.conf` and to `slave.conf`, and set the existing `slavemanager.ssl.keystore.password` (`master.conf`) and `master.ssl.keystore.password` (`slave.conf`) to the same password. Move `drftpd.key` to `config/` first. To give a slave its own key (needed to pin slave certificates) run the script on that slave and use only the `slave.conf` lines there. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to replace an existing key, `-- <keytool options>` to pass options to keytool (`genkey.sh` only)
+- Run `./master.sh` for Linux or `master.bat` for Windows
+- Connect to `127.0.0.1:2121` with `drftpd:drftpd`
+- Execute remote commands: `SITE ADDSLAVE SLAVENAME` and `SITE SLAVE SLAVENAME ADDMASK *@IP.MASK`
+- Optional: Create Master Service (`systemd`, `sc.exe` ...)
+
+### Slave
+
+- Copy .dist files to .conf only if you change the settings from config folder (at least `slave.conf`)
+- Optional: Copy the `drftpd.key` from the master to the config directory
+- Run `./slave.sh` for Linux or `slave.bat` for Windows
+- Optional: Create Slave Service (`systemd`, `sc.exe` ...)
+
+## Unstable version
+### Git
+
+Clone the project from https://github.com/drftpd-ng/drftpd.git
+
+Git:
+- Run `git clone https://github.com/drftpd-ng/drftpd.git`
+- Run `cd drftpd`
+
+### Compile
+
+Maven:
+- Upgrade only: run `mvn clean`. It removes the jars of the old version, which must not stay next to the new ones. If DrFTPD runs from another directory, also empty its `lib` and `build` before you copy the new ones (see [UPGRADING.txt](UPGRADING.txt))
+- Run `mvn validate`
+- Run `mvn install`
+
+Check generated runtime directory
+
+### Master
+
+- Copy .dist files to .conf only if you change the settings from config and plugins folders (at least `master.conf`)
+- Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` with a random password and prints the config lines: add `ssl.keystore.password` to `master.conf` and to `slave.conf`, and set the existing `slavemanager.ssl.keystore.password` (`master.conf`) and `master.ssl.keystore.password` (`slave.conf`) to the same password. Move `drftpd.key` to `config/` first. To give a slave its own key (needed to pin slave certificates) run the script on that slave and use only the `slave.conf` lines there. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to replace an existing key, `-- <keytool options>` to pass options to keytool (`genkey.sh` only)
+- Run `./master.sh` for Linux or `master.bat` for Windows
+- Connect to `127.0.0.1:2121` with `drftpd:drftpd`
+- Execute remote commands: `SITE ADDSLAVE SLAVENAME` and `SITE SLAVE SLAVENAME ADDMASK *@IP.MASK`
+- Optional: Create Master Service (`systemd`, `sc.exe` ...)
+
+### Slave
+
+- Copy .dist files to .conf only if you change the settings from config folder (at least `slave.conf`)
+- Optional: Copy the `drftpd.key` from the master to the config directory
+- Run `./slave.sh` for Linux or `slave.bat` for Windows
+- Optional: Create Slave Service (`systemd`, `sc.exe` ...)
+
+Pre-releases (for example `4.0.12-beta2`) are listed on https://github.com/drftpd-ng/drftpd/releases.
+
+### For dev (debug only)
+## Git
+
+Clone the project from https://github.com/drftpd-ng/drftpd.git
+
+Git:
+- Run `git clone https://github.com/drftpd-ng/drftpd.git`
+- Run `cd drftpd`
+- Open `pom.xml` from .dev folder with IntelliJ IDEA Community
+- IntelliJ:
+Run `mvn package`
+
+#### Master 
+Create new Application via Run -> Edit Configurations
+
+- Name: `Master`
+- JDK: `java 17 SDK of 'drftpd-dev' module`
+- Main class: `org.drftpd.master.Master`
+- eg. Working Directory: `C:\Users\Administrator\Documents\GitHub\drftpd\runtime\master`
+- eg. Environment variables: `DRFTPD_CONFIG_PATH=C:\Users\Administrator\Documents\GitHub\drftpd\runtime\master`
+- Use `org.drftpd.master.Master`
+
+Start debug Master
+
+#### Slave 
+Create new Application via Run -> Edit Configurations
+
+- Name: `Slave`
+- JDK: `java 17 SDK of 'drftpd-dev' module`
+- Main class: `org.drftpd.slave.Slave`
+- eg. Working Directory: `C:\Users\Administrator\Documents\GitHub\drftpd\runtime\slave`
+- eg. Environment variables: `DRFTPD_CONFIG_PATH=C:\Users\Administrator\Documents\GitHub\drftpd\runtime\slave`
+
+Start debug Slave
+
+## Docker (experimental)
+Docker images are automatically built from git tags. You can view the available images here: https://github.com/drftpd-ng/drftpd/pkgs/container/drftpd
+
+The Docker images run in rootless mode. The mounted volumes must be writable by UID 1000.
+
+A script is provided to initialize the config directory with the default config files. On first start of a container, set the entrypoint to run the initconfig script (see below). The config must be set as for a regular installation. The container can then be started with the default entrypoint.
+One may also mount existing DrFTPD directories.
+
+Example minimal compose file for the master:
+```
+  drftpd-master:
+    image: ghcr.io/drftpd-ng/drftpd:master-latest
+    environment:
+      - JAVA_TOOL_OPTIONS=-Djdk.tls.acknowledgeCloseNotify=true -Xms3G -Xmx3G -XX:+UseG1GC -Dlog4j.configurationFile=config/log4j2-master.xml
+    ports:
+      - 1099:1099/tcp
+      - 2121:2121/tcp
+      - 50000-60000:50000-60000/tcp
+    # Note: UID 1000 must have write access
+    volumes:
+      - /path/to/drftpd/master/config:/home/drftpd/master/config
+      - /path/to/drftpd/master/index.bkp:/home/drftpd/master/index.bkp
+      - /path/to/drftpd/master/logs:/home/drftpd/master/logs
+      - /path/to/drftpd/master/userdata:/home/drftpd/master/userdata
+    # Optional: initialize the config directory with the default config files
+    #entrypoint: sh -c ./initconfig
+```
+
+Example minimal compose file for slaves:
+```
+  drftpd-slave:
+    image: ghcr.io/drftpd-ng/drftpd:slave-latest
+    environment:
+      - JAVA_TOOL_OPTIONS=-Djdk.tls.acknowledgeCloseNotify=true -Xms1G -Xmx1G -XX:+UseG1GC -Dlog4j.configurationFile=config/log4j2-slave.xml
+    ports:
+      - 30000-33000:30000-33000/tcp
+    # Note: UID 1000 must have write access
+    volumes:
+      - /path/to/drftpd/slave/config:/home/drftpd/slave/config
+      - /path/to/drftpd/slave/logs:/home/drftpd/slave/logs
+      - /path/to/drftpd/slave/site:/home/drftpd/slave/site
+    # Optional: initialize the config directory with the default config files
+    #entrypoint: sh -c ./initconfig
+```
+
+## Optional JVM options
+- `-Dbytes.maxunit=M` : caps the largest unit used when DrFTPD formats sizes (`K`, `M`, `G`, `T`, `P` or `E`, case insensitive), e.g. `51200.0MB` instead of `50.0GB`. Unset by default (no cap). Invalid values are ignored. This is global: it affects IRC announcements and also FTP replies.
+- `-Dbytes.binary=true` : use binary units (KiB, MiB, ...) instead of decimal ones (KB, MB, ...).
+
+Add them to `master.jvmoptions`/`slave.jvmoptions` next to the start script (copy the `.jvmoptions.dist` example; it replaces the built-in JVM options and upgrades never overwrite it; `DRFTPD_JVM_OPTS` also works), or to `JAVA_TOOL_OPTIONS` when using Docker.
+
+## Documentation (incomplete)
+You can find the documentation online at: https://github.com/drftpd-ng/drftpd/wiki
+
+## Support & Bug tracker
+- ircs://irc.efnet.org:6697/drftpd - IRC support
+- ircs://irc.efnet.org:6697/drftpd-devel - IRC support (too ;-))
+- https://github.com/drftpd-ng/drftpd/issues - Bug tracker
